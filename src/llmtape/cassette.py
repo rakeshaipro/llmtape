@@ -152,12 +152,20 @@ class ResponseData:
             raise CassetteError(f"Malformed response entry in cassette: {exc}") from exc
 
 
+@dataclass(frozen=True, slots=True)
+class TimeoutData:
+    """Synthetic transport failure; no HTTP response or exception text is stored."""
+
+    def to_dict(self) -> dict[str, str]:
+        return {"error": "timeout"}
+
+
 @dataclass(slots=True)
 class Interaction:
     """One recorded request/response exchange."""
 
     request: RequestData
-    response: ResponseData
+    response: ResponseData | TimeoutData
     recorded_at: str = field(
         default_factory=lambda: datetime.now(timezone.utc).isoformat(timespec="seconds")
     )
@@ -176,9 +184,15 @@ class Interaction:
             response = data["response"]
             if not isinstance(request, dict) or not isinstance(response, dict):
                 raise TypeError("request and response must be objects")
+            if "error" in response:
+                if response != {"error": "timeout"}:
+                    raise CassetteError('Expected only {"error": "timeout"} for a transport fault')
+                outcome: ResponseData | TimeoutData = TimeoutData()
+            else:
+                outcome = ResponseData.from_dict(response)
             return cls(
                 request=RequestData.from_dict(request),
-                response=ResponseData.from_dict(response),
+                response=outcome,
                 recorded_at=str(data.get("recorded_at", "")),
             )
         except KeyError as exc:

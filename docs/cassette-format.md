@@ -15,11 +15,11 @@ Cassettes are UTF-8 JSON files, designed to be reviewed in pull requests and com
 |---|---|---|
 | `recorded_at` | string | ISO-8601 UTC timestamp when the live exchange was captured. |
 | `request` | object | Scrubbed outgoing request. |
-| `response` | object | Scrubbed (and optionally normalized) provider response. |
+| `response` | object | Scrubbed (and optionally normalized) provider response or synthetic timeout (see below). |
 
 ### Request / response bodies
 
-Both `request` and `response` carry:
+For HTTP exchanges, both `request` and `response` carry:
 
 - `headers`: object mapping lowercase header names to values. Credential headers (`authorization`, `x-api-key`, `cookie`, etc.) are stored as `"<REDACTED>"`. Volatile response headers (`date`, `x-request-id`, `content-length`, rate-limit headers, etc.) are omitted.
 - `body_type`: `"json"`, `"text"`, or `"base64"`.
@@ -37,6 +37,39 @@ By default, only top-level response metadata is normalized:
 - `system_fingerprint` (string) → `"<normalized-fingerprint>"`
 
 Nested fields (including `tool_calls[].id`) are **not** rewritten, because applications may send them back in subsequent turns.
+
+## Testing retries offline
+
+Record a `429` or `500` like any other HTTP response. By default replay returns
+that response so an SDK can apply its own retry and exception handling. To have
+llmtape call `response.raise_for_status()` on replay instead, opt in per session:
+
+```python
+with llmtape.use("retry.json", mode="replay", raise_for_status=True):
+    with httpx.Client() as client:
+        try:
+            client.get("https://example.test/chat")
+        except httpx.HTTPStatusError as exc:
+            assert exc.response.status_code == 429
+            assert exc.response.headers["retry-after"] == "2"
+```
+
+For this example, use a matching GET interaction with this `response`:
+
+```json
+{"status": 429, "headers": {"retry-after": "2"}, "body_type": "json", "body": {"error": "busy"}}
+```
+
+The option raises for all non-2xx statuses, including redirects, before the
+client can follow them. It never checks live responses while recording.
+
+To simulate a transport timeout, replace the **entire** `response` object with
+`{"error": "timeout"}`. This synthetic entry raises `httpx.ReadTimeout` immediately,
+regardless of `raise_for_status`. No HTTP response exists and no sleep is needed.
+Live timeouts are not recorded automatically. Both sync and async clients use
+their own backend's exception types (`httpx` or `httpx2`). Each fault consumes
+one matching interaction: put a successful response to the same request next
+to test recovery on retry.
 
 ## Replay semantics
 
