@@ -23,6 +23,20 @@ def _seed(path: Path, *ages: int) -> None:
     cassette.save(path)
 
 
+def _seed_recorded_at(path: Path, *moments: datetime) -> None:
+    """Save a cassette whose interactions were recorded at the given instants."""
+    cassette = Cassette()
+    for moment in moments:
+        cassette.interactions.append(
+            Interaction(
+                request=RequestData("GET", "https://example.test/", {}, "text", ""),
+                response=ResponseData(200, {}, "text", "ok"),
+                recorded_at=moment.isoformat(),
+            )
+        )
+    cassette.save(path)
+
+
 def test_warn_once_for_oldest_recording(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = tmp_path / "old.json"
     _seed(path, 1, 42, 31)
@@ -44,6 +58,35 @@ def test_fresh_disabled_and_record_mode(tmp_path: Path, monkeypatch: pytest.Monk
     with use(path):
         pass
     with use(path, mode="record", expiry_days=1):
+        pass
+
+
+def test_window_is_a_duration_not_whole_days(tmp_path: Path) -> None:
+    """30 days and 5 seconds is already past a 30-day limit.
+
+    Truncating the age to whole days would report ``30`` and skip the warning
+    until the next day, so this pins the comparison to the full elapsed time.
+    """
+    path = tmp_path / "edge.json"
+    just_past = datetime.now(timezone.utc) - timedelta(days=30, seconds=5)
+    _seed_recorded_at(path, just_past)
+
+    with (
+        pytest.warns(UserWarning, match=r"edge\.json.*30 days") as seen,
+        use(path, expiry_days=30),
+    ):
+        pass
+    assert len(seen) == 1
+
+
+def test_no_warning_just_inside_the_window(tmp_path: Path) -> None:
+    path = tmp_path / "inside.json"
+    # A minute of headroom so the test cannot tip over the edge while it runs.
+    just_inside = datetime.now(timezone.utc) - (timedelta(days=30) - timedelta(seconds=60))
+    _seed_recorded_at(path, just_inside)
+
+    # The suite treats unexpected warnings as errors.
+    with use(path, expiry_days=30):
         pass
 
 
