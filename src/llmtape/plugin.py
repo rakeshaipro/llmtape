@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import re
 from collections.abc import Iterator
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
@@ -42,6 +43,12 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         help="Shortcut for --llmtape-mode=record.",
     )
     group.addoption(
+        "--llmtape-expiry-days",
+        type=int,
+        default=os.environ.get("LLMTAPE_EXPIRY_DAYS"),
+        help="Warn when a recording is older than N days (env: LLMTAPE_EXPIRY_DAYS).",
+    )
+    group.addoption(
         "--llmtape-dir",
         action="store",
         default=os.environ.get("LLMTAPE_DIR", "tests/cassettes"),
@@ -50,6 +57,9 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 
 
 def pytest_configure(config: Config) -> None:
+    days = config.getoption("--llmtape-expiry-days")
+    if days is not None and days < 0:
+        raise pytest.UsageError("--llmtape-expiry-days must be non-negative")
     config.addinivalue_line(
         "markers",
         "llmtape(cassette=None): record/replay LLM HTTP calls against a cassette file.",
@@ -99,8 +109,7 @@ def _llmtape_session(request: FixtureRequest) -> Iterator[_SessionHandle]:
 
     cassette_arg = marker.args[0] if marker.args else marker.kwargs.get("cassette")
     path = _cassette_path(request, cassette_arg)
-    mode = _effective_mode(request.config)
-    with use_tape(path, mode=mode) as tape:
+    with _open_tape(path, request.config) as tape:
         yield _SessionHandle(tape)
 
 
@@ -112,6 +121,14 @@ def llmtape(_llmtape_session: _SessionHandle, request: FixtureRequest) -> Iterat
         return
 
     path = _cassette_path(request, None)
-    mode = _effective_mode(request.config)
-    with use_tape(path, mode=mode) as tape:
+    with _open_tape(path, request.config) as tape:
         yield tape
+
+
+def _open_tape(path: Path, config: Config) -> AbstractContextManager[Tape]:
+    return use_tape(
+        path,
+        mode=_effective_mode(config),
+        expiry_days=config.getoption("--llmtape-expiry-days"),
+        expiry_warning=pytest.PytestWarning,
+    )

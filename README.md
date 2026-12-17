@@ -106,6 +106,12 @@ def test_chat(llmtape):
 | `--llmtape-mode=MODE` | `once` | Set the recording mode (also `LLMTAPE_MODE` env var) |
 | `--llmtape-record` | off | Shortcut for `--llmtape-mode=record` |
 | `--llmtape-dir=DIR` | `tests/cassettes` | Cassette storage directory (also `LLMTAPE_DIR`) |
+| `--llmtape-expiry-days=N` | disabled | Warn if any recording is older than N days (also `LLMTAPE_EXPIRY_DAYS`) |
+
+For example, `pytest --llmtape-expiry-days=30` warns once per opened cassette
+using the oldest interaction with a readable timestamp. The command-line value
+overrides the environment. Outside pytest, use `llmtape.use(path, expiry_days=30)`
+or the same environment variable. The warning never forces a live call or a rewrite.
 
 > **CI tip:** set `LLMTAPE_MODE=replay` in CI so a missing cassette fails fast instead of silently calling a paid API.
 

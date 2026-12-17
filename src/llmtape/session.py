@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import os
 import sys
+import warnings
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
 
@@ -236,11 +238,36 @@ def _make_async_init(
     return async_init
 
 
+def _warn_if_stale(
+    path: Path, cassette: Cassette, days: int, category: type[Warning]
+) -> None:
+    now = datetime.now(timezone.utc)
+    oldest = now
+    for interaction in cassette.interactions:
+        try:
+            recorded = datetime.fromisoformat(interaction.recorded_at.replace("Z", "+00:00"))
+        except ValueError:
+            continue  # Older cassettes may have no usable timestamp.
+        if recorded.tzinfo is None:
+            recorded = recorded.replace(tzinfo=timezone.utc)
+        oldest = min(oldest, recorded)
+    age = now - oldest
+    if age.total_seconds() > days * 86400:
+        warnings.warn(
+            f"[llmtape] {path} contains a recording {age.days} days old "
+            f"(limit: {days} days). Consider re-recording it.",
+            category,
+            stacklevel=3,
+        )
+
+
 @contextmanager
 def use(
     path: str | os.PathLike[str],
     *,
     mode: Mode = "once",
+    expiry_days: int | None = None,
+    expiry_warning: type[Warning] = UserWarning,
     scrubber: Scrubber | None = None,
     matcher: Matcher | None = None,
     transport: httpx.BaseTransport | None = None,
@@ -251,6 +278,9 @@ def use(
     Every ``httpx.Client`` / ``AsyncClient`` and ``httpx2.Client`` / ``AsyncClient``
     (including the clients built by ``openai`` and ``anthropic`` SDKs) constructed
     inside the block is routed through a cassette-aware transport.
+
+    Set expiry_days or LLMTAPE_EXPIRY_DAYS to warn once when the oldest
+    recorded interaction exceeds that age. Replay still uses the same file.
     """
     global _active_sessions
     if mode not in VALID_MODES:
@@ -265,6 +295,12 @@ def use(
         )
 
     cassette = Cassette() if mode == "record" or not existed else Cassette.load(cassette_path)
+    if expiry_days is None and "LLMTAPE_EXPIRY_DAYS" in os.environ:
+        expiry_days = int(os.environ["LLMTAPE_EXPIRY_DAYS"])
+    if expiry_days is not None:
+        if expiry_days < 0:
+            raise ValueError("expiry_days must be non-negative")
+        _warn_if_stale(cassette_path, cassette, expiry_days, expiry_warning)
 
     tape = Tape(
         path=cassette_path,
