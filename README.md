@@ -107,6 +107,17 @@ def test_chat(llmtape):
 | `--llmtape-record` | off | Shortcut for `--llmtape-mode=record` |
 | `--llmtape-dir=DIR` | `tests/cassettes` | Cassette storage directory (also `LLMTAPE_DIR`) |
 | `--llmtape-expiry-days=N` | disabled | Warn if any recording is older than N days (also `LLMTAPE_EXPIRY_DAYS`) |
+| `--llmtape-match=FIELDS` | `method,url` | Request fields a replay must match: `method`, `url`, `body`, `body_hash` (also `LLMTAPE_MATCH`) |
+| `--llmtape-ignore-body-fields=PATHS` | tool-call ids | Body paths `body_hash` ignores; `none` for strict (also `LLMTAPE_IGNORE_BODY_FIELDS`) |
+
+For multi-turn agent tests, `body_hash` matching verifies the payload while tolerating
+provider-generated values that change between runs:
+
+```bash
+pytest --llmtape-match=method,url,body_hash
+```
+
+By default it ignores `messages.*.tool_calls.*.id` and `messages.*.tool_call_id`.
 
 For example, `pytest --llmtape-expiry-days=30` warns once per opened cassette
 using the oldest interaction with a readable timestamp. The command-line value

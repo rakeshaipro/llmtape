@@ -14,8 +14,16 @@ import pytest
 from _pytest.config import Config
 from _pytest.fixtures import FixtureRequest
 
+from llmtape.matcher import (
+    DEFAULT_IGNORED_BODY_FIELDS,
+    VALID_MATCH_FIELDS,
+    Matcher,
+    MatchField,
+)
 from llmtape.session import Mode, Tape, expiry_days_from_env
 from llmtape.session import use as use_tape
+
+_NONE = "none"
 
 
 @dataclass
@@ -26,6 +34,13 @@ class _SessionHandle:
 def _slugify_nodeid(nodeid: str) -> str:
     slug = re.sub(r"[^A-Za-z0-9_.-]+", "_", nodeid).strip("_.")
     return slug or "cassette"
+
+
+def _csv(value: object) -> tuple[str, ...]:
+    """Split a comma-separated option value into stripped, non-empty items."""
+    if not isinstance(value, str):
+        return ()
+    return tuple(item.strip() for item in value.split(",") if item.strip())
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
@@ -54,12 +69,41 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         default=os.environ.get("LLMTAPE_DIR", "tests/cassettes"),
         help="Directory for cassette files relative to rootdir (env: LLMTAPE_DIR).",
     )
+    group.addoption(
+        "--llmtape-match",
+        action="store",
+        default=os.environ.get("LLMTAPE_MATCH", "method,url"),
+        help=(
+            "Comma-separated request fields a replay must match on: "
+            "method, url, body, body_hash (env: LLMTAPE_MATCH)."
+        ),
+    )
+    group.addoption(
+        "--llmtape-ignore-body-fields",
+        action="store",
+        default=os.environ.get(
+            "LLMTAPE_IGNORE_BODY_FIELDS", ",".join(DEFAULT_IGNORED_BODY_FIELDS)
+        ),
+        help=(
+            "Comma-separated body paths ignored by body_hash matching "
+            "('*' matches any index); pass 'none' to ignore nothing "
+            "(env: LLMTAPE_IGNORE_BODY_FIELDS)."
+        ),
+    )
 
 
 def pytest_configure(config: Config) -> None:
     days = config.getoption("--llmtape-expiry-days")
     if days is not None and days < 0:
         raise pytest.UsageError("--llmtape-expiry-days must be non-negative")
+    fields = _csv(config.getoption("--llmtape-match"))
+    unknown = set(fields) - VALID_MATCH_FIELDS
+    if not fields or unknown:
+        raise pytest.UsageError(
+            f"--llmtape-match must be a non-empty subset of "
+            f"{', '.join(sorted(VALID_MATCH_FIELDS))}; got {sorted(fields)!r}"
+            + (f" (unknown: {', '.join(sorted(unknown))})" if unknown else "")
+        )
     config.addinivalue_line(
         "markers",
         "llmtape(cassette=None): record/replay LLM HTTP calls against a cassette file.",
@@ -70,6 +114,17 @@ def _effective_mode(config: Config) -> Mode:
     if config.getoption("--llmtape-record"):
         return "record"
     return cast(Mode, config.getoption("--llmtape-mode"))
+
+
+def _matcher(config: Config) -> Matcher:
+    fields = _csv(config.getoption("--llmtape-match"))
+    ignored = _csv(config.getoption("--llmtape-ignore-body-fields"))
+    if ignored and all(item.lower() == _NONE for item in ignored):
+        ignored = ()
+    return Matcher.create(
+        fields=cast(tuple[MatchField, ...], fields),
+        ignore_body_fields=ignored,
+    )
 
 
 def _cassette_path(request: FixtureRequest, marker_name: object) -> Path:
@@ -131,4 +186,5 @@ def _open_tape(path: Path, config: Config) -> AbstractContextManager[Tape]:
         mode=_effective_mode(config),
         expiry_days=config.getoption("--llmtape-expiry-days"),
         expiry_warning=pytest.PytestWarning,
+        matcher=_matcher(config),
     )
