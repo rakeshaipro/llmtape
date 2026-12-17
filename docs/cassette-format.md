@@ -13,7 +13,7 @@ Cassettes are UTF-8 JSON files, designed to be reviewed in pull requests and com
 
 | Field | Type | Description |
 |---|---|---|
-| `recorded_at` | string | ISO-8601 UTC timestamp when the live exchange was captured. |
+| `recorded_at` | string | ISO-8601 UTC timestamp when the live exchange was captured. Drives the staleness warning below. |
 | `request` | object | Scrubbed outgoing request. |
 | `response` | object | Scrubbed (and optionally normalized) provider response. |
 
@@ -41,3 +41,13 @@ Nested fields (including `tool_calls[].id`) are **not** rewritten, because appli
 ## Replay semantics
 
 Interactions are consumed sequentially per session. The default matcher compares HTTP `method` and canonical `url` (scheme, host, path, sorted query string). `new_episodes` mode reuses matching recorded interactions and appends unmatched requests.
+
+## Staleness
+
+With `--llmtape-expiry-days=N` (or `LLMTAPE_EXPIRY_DAYS=N`), llmtape warns once per cassette when the **oldest** interaction with a readable `recorded_at` exceeds the limit — so appending a fresh interaction cannot hide older ones.
+
+- The warning names the cassette path and the age of that oldest recording.
+- A missing or malformed timestamp is skipped (unknown age is never treated as stale).
+- Timestamps without a timezone are read as UTC.
+- The check never triggers a live request and never rewrites the cassette.
+- A malformed `LLMTAPE_EXPIRY_DAYS` disables the check rather than aborting the test session.

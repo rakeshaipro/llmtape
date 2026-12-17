@@ -238,6 +238,21 @@ def _make_async_init(
     return async_init
 
 
+def expiry_days_from_env() -> int | None:
+    """Read ``LLMTAPE_EXPIRY_DAYS`` as an integer.
+
+    A blank or malformed value disables the check instead of aborting the run —
+    a typo in an environment variable must not take down a whole test session.
+    """
+    raw = os.environ.get("LLMTAPE_EXPIRY_DAYS", "").strip()
+    if not raw:
+        return None
+    try:
+        return int(raw)
+    except ValueError:
+        return None
+
+
 def _warn_if_stale(
     path: Path, cassette: Cassette, days: int, category: type[Warning]
 ) -> None:
@@ -295,8 +310,8 @@ def use(
         )
 
     cassette = Cassette() if mode == "record" or not existed else Cassette.load(cassette_path)
-    if expiry_days is None and "LLMTAPE_EXPIRY_DAYS" in os.environ:
-        expiry_days = int(os.environ["LLMTAPE_EXPIRY_DAYS"])
+    if expiry_days is None:
+        expiry_days = expiry_days_from_env()
     if expiry_days is not None:
         if expiry_days < 0:
             raise ValueError("expiry_days must be non-negative")

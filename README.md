@@ -113,6 +113,10 @@ using the oldest interaction with a readable timestamp. The command-line value
 overrides the environment. Outside pytest, use `llmtape.use(path, expiry_days=30)`
 or the same environment variable. The warning never forces a live call or a rewrite.
 
+> Projects that run pytest with `filterwarnings = ["error"]` will see this warning
+> **fail** the test — ignore the category (`ignore::pytest.PytestWarning`) or relax
+> the filter for it.
+
 > **CI tip:** set `LLMTAPE_MODE=replay` in CI so a missing cassette fails fast instead of silently calling a paid API.
 
 ## Privacy & determinism by default

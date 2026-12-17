@@ -14,7 +14,7 @@ import pytest
 from _pytest.config import Config
 from _pytest.fixtures import FixtureRequest
 
-from llmtape.session import Mode, Tape
+from llmtape.session import Mode, Tape, expiry_days_from_env
 from llmtape.session import use as use_tape
 
 
@@ -45,7 +45,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     group.addoption(
         "--llmtape-expiry-days",
         type=int,
-        default=os.environ.get("LLMTAPE_EXPIRY_DAYS"),
+        default=expiry_days_from_env(),
         help="Warn when a recording is older than N days (env: LLMTAPE_EXPIRY_DAYS).",
     )
     group.addoption(
