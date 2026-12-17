@@ -71,7 +71,7 @@ Program favors *usage, adoption, ecosystem importance, active maintenance*. This
 ### Phase 2 — Adoption push *(weeks 3–8)*
 - [ ] PyPI 0.1.0 + semantic-release cadence (each release = adoption datapoint)
 - [ ] Providers: Gemini (via passthrough transports), LiteLLM gateway, requests/aiohttp fallback adapters
-- [ ] Matcher upgrade: per-interaction match modes (method+URL → headers → body-hash → semantic/embedding fallback), fuzz tolerance knob
+- [ ] Matcher upgrade: per-interaction match modes (method+URL → headers → body-hash → semantic/embedding fallback), fuzz tolerance knob — `body_hash` shipped (issue #4); headers matching, per-interaction modes and semantic fallback remain
 - [x] `--llmtape-expiry-days` staleness warnings ("cassette older than model version — consider re-recording") — shipped via PR #7 (external contribution)
 - [ ] Guides: recipes for LangChain, LlamaIndex, CrewAI, pydantic-ai (huge SEO/discovery surface)
 - [ ] MkDocs Material site + "how it works" internals post

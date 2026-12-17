@@ -7,7 +7,7 @@ from llmtape.exceptions import (
     CassetteMismatchError,
     CassetteNotFoundError,
 )
-from llmtape.matcher import Matcher
+from llmtape.matcher import DEFAULT_IGNORED_BODY_FIELDS, Matcher, body_fingerprint
 from llmtape.scrubber import REDACTED, Scrubber
 from llmtape.session import Mode, Tape, use
 from llmtape.transport import AsyncTapeTransport, TapeTransport
@@ -16,6 +16,7 @@ __version__ = "0.1.0"
 
 __all__ = [
     "CASSETTE_VERSION",
+    "DEFAULT_IGNORED_BODY_FIELDS",
     "REDACTED",
     "AsyncTapeTransport",
     "Cassette",
@@ -32,5 +33,6 @@ __all__ = [
     "Tape",
     "TapeTransport",
     "__version__",
+    "body_fingerprint",
     "use",
 ]

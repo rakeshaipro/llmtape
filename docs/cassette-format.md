@@ -42,6 +42,24 @@ Nested fields (including `tool_calls[].id`) are **not** rewritten, because appli
 
 Interactions are consumed sequentially per session. The default matcher compares HTTP `method` and canonical `url` (scheme, host, path, sorted query string). `new_episodes` mode reuses matching recorded interactions and appends unmatched requests.
 
+### Match fields
+
+| Field | Meaning |
+|---|---|
+| `method` | HTTP method (case-insensitive) |
+| `url` | Canonical URL; query parameters are sorted and configurable ones can be ignored |
+| `body` | Exact request body equality |
+| `body_hash` | SHA-256 of the request body after removing ignored fields |
+
+`body_hash` is made for multi-turn agent tests: the request carries provider-generated ids
+(`messages.*.tool_calls.*.id`, `messages.*.tool_call_id`) that legitimately differ between a
+recording and a later replay. Those paths are ignored by default; pass
+`--llmtape-ignore-body-fields=none` (or `Matcher.create(..., ignore_body_fields=())`) for strict matching,
+or list your own comma-separated dotted paths — `*` matches any list index or object key.
+
+In pytest, select fields with `--llmtape-match=method,url,body_hash` (env `LLMTAPE_MATCH`). In Python,
+pass `matcher=Matcher.create(("method", "url", "body_hash"))` to `llmtape.use(...)`.
+
 ## Staleness
 
 With `--llmtape-expiry-days=N` (or `LLMTAPE_EXPIRY_DAYS=N`), llmtape warns once per cassette when the **oldest** interaction with a readable `recorded_at` exceeds the limit — so appending a fresh interaction cannot hide older ones.
