@@ -27,6 +27,15 @@ def _slugify_nodeid(nodeid: str) -> str:
     return slug or "cassette"
 
 
+def _int_env(name: str, default: int = 0) -> int:
+    """Read an integer environment variable, falling back to ``default``."""
+    raw = os.environ.get(name, "")
+    try:
+        return int(raw) if raw.strip() else default
+    except ValueError:
+        return default
+
+
 def pytest_addoption(parser: pytest.Parser) -> None:
     group = parser.getgroup("llmtape", "llmtape record/replay options")
     group.addoption(
@@ -47,6 +56,16 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         default=os.environ.get("LLMTAPE_DIR", "tests/cassettes"),
         help="Directory for cassette files relative to rootdir (env: LLMTAPE_DIR).",
     )
+    group.addoption(
+        "--llmtape-expiry-days",
+        action="store",
+        type=int,
+        default=_int_env("LLMTAPE_EXPIRY_DAYS", 0),
+        help=(
+            "Warn when a cassette is older than this many days "
+            "(0 disables the check; env: LLMTAPE_EXPIRY_DAYS)."
+        ),
+    )
 
 
 def pytest_configure(config: Config) -> None:
@@ -60,6 +79,11 @@ def _effective_mode(config: Config) -> Mode:
     if config.getoption("--llmtape-record"):
         return "record"
     return cast(Mode, config.getoption("--llmtape-mode"))
+
+
+def _effective_expiry_days(config: Config) -> int | None:
+    days = int(config.getoption("--llmtape-expiry-days") or 0)
+    return days or None
 
 
 def _cassette_path(request: FixtureRequest, marker_name: object) -> Path:
@@ -100,7 +124,7 @@ def _llmtape_session(request: FixtureRequest) -> Iterator[_SessionHandle]:
     cassette_arg = marker.args[0] if marker.args else marker.kwargs.get("cassette")
     path = _cassette_path(request, cassette_arg)
     mode = _effective_mode(request.config)
-    with use_tape(path, mode=mode) as tape:
+    with use_tape(path, mode=mode, expiry_days=_effective_expiry_days(request.config)) as tape:
         yield _SessionHandle(tape)
 
 
@@ -113,5 +137,5 @@ def llmtape(_llmtape_session: _SessionHandle, request: FixtureRequest) -> Iterat
 
     path = _cassette_path(request, None)
     mode = _effective_mode(request.config)
-    with use_tape(path, mode=mode) as tape:
+    with use_tape(path, mode=mode, expiry_days=_effective_expiry_days(request.config)) as tape:
         yield tape

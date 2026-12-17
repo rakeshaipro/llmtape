@@ -4,6 +4,7 @@ from llmtape.cassette import CASSETTE_VERSION, Cassette, Interaction, RequestDat
 from llmtape.exceptions import (
     CassetteError,
     CassetteExhaustedError,
+    CassetteExpiredWarning,
     CassetteMismatchError,
     CassetteNotFoundError,
 )
@@ -21,6 +22,7 @@ __all__ = [
     "Cassette",
     "CassetteError",
     "CassetteExhaustedError",
+    "CassetteExpiredWarning",
     "CassetteMismatchError",
     "CassetteNotFoundError",
     "Interaction",

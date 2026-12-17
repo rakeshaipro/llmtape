@@ -83,6 +83,32 @@ def should_keep_response_header(name: str) -> bool:
     return not any(lower.startswith(prefix) for prefix in NOISY_RESPONSE_PREFIXES)
 
 
+def parse_recorded_at(value: str) -> datetime | None:
+    """Parse the ISO-8601 ``recorded_at`` stamp of a cassette interaction.
+
+    Returns ``None`` when the value is missing or unparseable — an unknown age
+    must never be reported as a stale cassette.
+    """
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed
+
+
+def age_in_days(recorded_at: str, now: datetime | None = None) -> int | None:
+    """Whole days between ``recorded_at`` and ``now`` (``None`` if unknown)."""
+    parsed = parse_recorded_at(recorded_at)
+    if parsed is None:
+        return None
+    reference = now or datetime.now(timezone.utc)
+    return (reference - parsed).days
+
+
 @dataclass(slots=True)
 class RequestData:
     """Scrubbed request representation stored in a cassette."""

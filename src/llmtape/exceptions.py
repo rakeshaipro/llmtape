@@ -1,4 +1,4 @@
-"""Exceptions raised by llmtape."""
+"""Exceptions and warnings raised by llmtape."""
 
 
 class CassetteError(Exception):
@@ -15,3 +15,8 @@ class CassetteMismatchError(CassetteError):
 
 class CassetteExhaustedError(CassetteMismatchError):
     """Raised when a test makes more requests than the cassette contains."""
+
+
+class CassetteExpiredWarning(UserWarning):
+    """Warned when a cassette is older than the configured expiry window."""
+

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import httpx
+import pytest
 from _pytest.pytester import Pytester
 
 _PLUGIN_TEST = """
@@ -22,7 +24,9 @@ def _seed_cassette(pytester: Pytester, name: str = "chat.json") -> Path:
     import llmtape
 
     path = pytester.path / "tests" / "cassettes" / name
-    down = httpx.MockTransport(lambda req: httpx.Response(200, json={"echo": req.json()["q"]}))
+    down = httpx.MockTransport(
+        lambda req: httpx.Response(200, json={"echo": json.loads(req.read())["q"]})
+    )
     with llmtape.use(path, transport=down):
         httpx.post("https://api.example.com/chat", json={"q": "hi"})
     return path
@@ -105,6 +109,56 @@ def test_auto_named_cassette_and_fixture_without_marker(pytester: Pytester) -> N
 
     result = pytester.runpytest("--llmtape-mode=replay")
     result.assert_outcomes(passed=1)
+
+
+def _age_cassette(path: Path, stamp: str = "2026-01-01T00:00:00+00:00") -> None:
+    """Rewrite every interaction timestamp of a cassette to a stale value."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    for interaction in data["interactions"]:
+        interaction["recorded_at"] = stamp
+    path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+
+def test_expiry_days_flag_warns_on_stale_cassette(pytester: Pytester) -> None:
+    pytester.makepyfile(test_chat=_PLUGIN_TEST, conftest=_OFFLINE_CONFTEST)
+    _seed_cassette(pytester, "chat.json")
+    _age_cassette(pytester.path / "tests" / "cassettes" / "chat.json")
+
+    result = pytester.runpytest(
+        "--llmtape-mode=replay",
+        "--llmtape-expiry-days=7",
+        "-W",
+        "default::llmtape.exceptions.CassetteExpiredWarning",
+    )
+    result.assert_outcomes(passed=1)
+    result.stdout.fnmatch_lines(["*CassetteExpiredWarning*"])
+
+
+def test_expiry_days_env_var_warns_on_stale_cassette(
+    pytester: Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pytester.makepyfile(test_chat=_PLUGIN_TEST, conftest=_OFFLINE_CONFTEST)
+    _seed_cassette(pytester, "chat.json")
+    _age_cassette(pytester.path / "tests" / "cassettes" / "chat.json")
+    monkeypatch.setenv("LLMTAPE_EXPIRY_DAYS", "7")
+
+    result = pytester.runpytest(
+        "--llmtape-mode=replay",
+        "-W",
+        "default::llmtape.exceptions.CassetteExpiredWarning",
+    )
+    result.assert_outcomes(passed=1)
+    result.stdout.fnmatch_lines(["*CassetteExpiredWarning*"])
+
+
+def test_no_expiry_warning_without_the_option(pytester: Pytester) -> None:
+    pytester.makepyfile(test_chat=_PLUGIN_TEST, conftest=_OFFLINE_CONFTEST)
+    _seed_cassette(pytester, "chat.json")
+    _age_cassette(pytester.path / "tests" / "cassettes" / "chat.json")
+
+    result = pytester.runpytest("--llmtape-mode=replay")
+    result.assert_outcomes(passed=1)
+    assert "CassetteExpiredWarning" not in result.stdout.str()
 
 
 def test_path_traversal_in_marker_is_rejected(pytester: Pytester) -> None:

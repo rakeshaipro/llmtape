@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import gzip
 import json
+import warnings
 from pathlib import Path
 
 import httpx
@@ -12,6 +13,7 @@ import llmtape
 from llmtape import (
     CassetteError,
     CassetteExhaustedError,
+    CassetteExpiredWarning,
     CassetteMismatchError,
     CassetteNotFoundError,
 )
@@ -162,6 +164,63 @@ def test_downstream_without_close_method_is_tolerated(tmp_path: Path) -> None:
     with llmtape.use(path, transport=_NoCloseTransport()):  # type: ignore[arg-type]
         resp = httpx.get("https://api.example.com/noclose")
     assert resp.json() == {"ok": True}
+
+
+def _rewrite_recorded_at(path: Path, value: str) -> None:
+    """Rewrite every interaction timestamp of a cassette (synthetic age)."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    for interaction in data["interactions"]:
+        interaction["recorded_at"] = value
+    path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+
+def _recorded_cassette(tmp_path: Path, name: str = "aged.json") -> Path:
+    path = tmp_path / name
+    with llmtape.use(path, transport=_json_downstream({"ok": True})):
+        httpx.get("https://api.example.com/aged")
+    return path
+
+
+def test_stale_cassette_warns_with_path_and_age(tmp_path: Path) -> None:
+    path = _recorded_cassette(tmp_path)
+    _rewrite_recorded_at(path, "2026-01-01T00:00:00+00:00")
+
+    with (
+        pytest.warns(CassetteExpiredWarning) as record,
+        llmtape.use(path, mode="replay", expiry_days=7),
+    ):
+        pass
+
+    message = str(record[0].message)
+    assert "days old" in message
+    assert str(path) in message
+    assert "7 days" in message
+
+
+def test_fresh_cassette_does_not_warn(tmp_path: Path) -> None:
+    path = _recorded_cassette(tmp_path, "fresh.json")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", CassetteExpiredWarning)
+        with llmtape.use(path, mode="replay", expiry_days=7):
+            pass
+
+
+def test_unknown_timestamp_is_not_reported_as_stale(tmp_path: Path) -> None:
+    path = _recorded_cassette(tmp_path, "unknown.json")
+    _rewrite_recorded_at(path, "")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", CassetteExpiredWarning)
+        with llmtape.use(path, mode="replay", expiry_days=7):
+            pass
+
+
+def test_expiry_check_is_disabled_by_default(tmp_path: Path) -> None:
+    path = _recorded_cassette(tmp_path, "default.json")
+    _rewrite_recorded_at(path, "2026-01-01T00:00:00+00:00")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", CassetteExpiredWarning)
+        with llmtape.use(path, mode="replay"):
+            pass
 
 
 def test_global_patch_restored_after_exception_and_nested_rejected(tmp_path: Path) -> None:

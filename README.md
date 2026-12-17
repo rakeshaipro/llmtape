@@ -106,8 +106,26 @@ def test_chat(llmtape):
 | `--llmtape-mode=MODE` | `once` | Set the recording mode (also `LLMTAPE_MODE` env var) |
 | `--llmtape-record` | off | Shortcut for `--llmtape-mode=record` |
 | `--llmtape-dir=DIR` | `tests/cassettes` | Cassette storage directory (also `LLMTAPE_DIR`) |
+| `--llmtape-expiry-days=N` | `0` (off) | Warn when a cassette is older than N days (also `LLMTAPE_EXPIRY_DAYS`) |
 
 > **CI tip:** set `LLMTAPE_MODE=replay` in CI so a missing cassette fails fast instead of silently calling a paid API.
+
+### Catching stale cassettes
+
+Provider behavior drifts. Set an expiry window and llmtape warns when a replayed cassette is older than it — so a model update never hides behind a frozen fixture:
+
+```bash
+pytest --llmtape-expiry-days=30     # or: LLMTAPE_EXPIRY_DAYS=30
+```
+
+```
+CassetteExpiredWarning: llmtape cassette tests/cassettes/chat.json is 214 days old
+(expiry limit: 30 days). Re-record it with --llmtape-record to pick up provider changes.
+```
+
+The warning is opt-in and off by default.
+
+> Projects that run pytest with `filterwarnings = ["error"]` will see the warning **fail** the test — either ignore the category (`ignore::llmtape.CassetteExpiredWarning`) or drop `-W error` for that category.
 
 ## Privacy & determinism by default
 

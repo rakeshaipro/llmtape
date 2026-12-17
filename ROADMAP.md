@@ -72,7 +72,7 @@ Program favors *usage, adoption, ecosystem importance, active maintenance*. This
 - [ ] PyPI 0.1.0 + semantic-release cadence (each release = adoption datapoint)
 - [ ] Providers: Gemini (via passthrough transports), LiteLLM gateway, requests/aiohttp fallback adapters
 - [ ] Matcher upgrade: per-interaction match modes (method+URL → headers → body-hash → semantic/embedding fallback), fuzz tolerance knob
-- [ ] `--llmtape-expiry-days` staleness warnings ("cassette older than model version — consider re-recording")
+- [ ] `--llmtape-expiry-days` staleness warnings ("cassette older than model version — consider re-recording") — **implemented in PR #1**, merge pending
 - [ ] Guides: recipes for LangChain, LlamaIndex, CrewAI, pydantic-ai (huge SEO/discovery surface)
 - [ ] MkDocs Material site + "how it works" internals post
 - [ ] Distribution beats: Hacker News "Show HN", r/LocalLLaMA, Python Weekly, X thread, Awesome lists PRs

@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import os
 import sys
+import warnings
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
 
@@ -16,12 +18,14 @@ from llmtape.cassette import (
     Interaction,
     RequestData,
     ResponseData,
+    age_in_days,
     decode_body,
     should_keep_response_header,
 )
 from llmtape.exceptions import (
     CassetteError,
     CassetteExhaustedError,
+    CassetteExpiredWarning,
     CassetteMismatchError,
     CassetteNotFoundError,
 )
@@ -50,6 +54,7 @@ class Tape:
         existed_before: bool,
         scrubber: Scrubber,
         matcher: Matcher,
+        expiry_days: int | None = None,
     ) -> None:
         self.path = path
         self.mode = mode
@@ -57,9 +62,38 @@ class Tape:
         self.existed_before = existed_before
         self.scrubber = scrubber
         self.matcher = matcher
+        self.expiry_days = expiry_days
         self.cursor = 0
         self.calls_made = 0
         self.dirty = False
+
+    def warn_if_stale(self, now: datetime | None = None) -> int | None:
+        """Warn when recorded interactions are older than ``expiry_days``.
+
+        Returns the age in days of the oldest stale interaction, or ``None`` when
+        nothing is stale or the expiry window is disabled.
+        """
+        if not self.expiry_days:
+            return None
+        stale_ages = [
+            age
+            for age in (
+                age_in_days(interaction.recorded_at, now)
+                for interaction in self.cassette.interactions
+            )
+            if age is not None and age > self.expiry_days
+        ]
+        if not stale_ages:
+            return None
+        oldest = max(stale_ages)
+        warnings.warn(
+            f"llmtape cassette {self.path} is {oldest} days old "
+            f"(expiry limit: {self.expiry_days} days). Re-record it with "
+            "--llmtape-record to pick up provider changes.",
+            CassetteExpiredWarning,
+            stacklevel=2,
+        )
+        return oldest
 
     @property
     def interactions(self) -> list[Interaction]:
@@ -245,12 +279,16 @@ def use(
     matcher: Matcher | None = None,
     transport: httpx.BaseTransport | None = None,
     async_transport: httpx.AsyncBaseTransport | None = None,
+    expiry_days: int | None = None,
 ) -> Iterator[Tape]:
     """Record or replay ``httpx`` / ``httpx2`` traffic within the context.
 
     Every ``httpx.Client`` / ``AsyncClient`` and ``httpx2.Client`` / ``AsyncClient``
     (including the clients built by ``openai`` and ``anthropic`` SDKs) constructed
     inside the block is routed through a cassette-aware transport.
+
+    ``expiry_days`` enables the staleness warning: when a recorded cassette is
+    older than the given number of days, a ``CassetteExpiredWarning`` is emitted.
     """
     global _active_sessions
     if mode not in VALID_MODES:
@@ -273,7 +311,10 @@ def use(
         existed_before=existed,
         scrubber=scrubber or Scrubber(),
         matcher=matcher or Matcher(),
+        expiry_days=expiry_days,
     )
+    if existed:
+        tape.warn_if_stale()
 
     if _active_sessions:
         raise CassetteError("Nested llmtape.use() sessions are not supported yet.")
