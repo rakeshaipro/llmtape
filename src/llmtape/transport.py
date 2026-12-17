@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any, overload
 
 import httpx
 
-from llmtape.cassette import ResponseData
+from llmtape.cassette import ResponseData, TimeoutData
 from llmtape.session import Tape
 
 if TYPE_CHECKING:
@@ -87,22 +87,33 @@ def _build_raw_response(request: Any, status: int, headers: Any, body: bytes) ->
 
 
 @overload
-def response_from_data(data: ResponseData, request: httpx.Request) -> httpx.Response: ...
+def response_from_data(
+    data: ResponseData | TimeoutData, request: httpx.Request, *, raise_for_status: bool = False
+) -> httpx.Response: ...
 
 
 @overload
-def response_from_data(data: ResponseData, request: Httpx2Request) -> Httpx2Response: ...
+def response_from_data(
+    data: ResponseData | TimeoutData, request: Httpx2Request, *, raise_for_status: bool = False
+) -> Httpx2Response: ...
 
 
-def response_from_data(data: ResponseData, request: Any) -> Any:
-    """Materialize a stored cassette response for the caller."""
-    response_cls = httpx.Response if isinstance(request, httpx.Request) else _httpx2.Response
-    return response_cls(
+def response_from_data(
+    data: ResponseData | TimeoutData, request: Any, *, raise_for_status: bool = False
+) -> Any:
+    """Replay a matched interaction using the calling client's exception types."""
+    backend = httpx if isinstance(request, httpx.Request) else _httpx2
+    if isinstance(data, TimeoutData):
+        raise backend.ReadTimeout("Simulated read timeout", request=request)
+    response = backend.Response(
         status_code=data.status,
         headers=data.headers,
         content=data.body_bytes(),
         request=request,
     )
+    if raise_for_status:
+        response.raise_for_status()
+    return response
 
 
 class TapeTransport(httpx.BaseTransport):
@@ -119,7 +130,9 @@ class TapeTransport(httpx.BaseTransport):
 
         replay = self._tape.prepare_next(req_data)
         if replay is not None:
-            return response_from_data(replay, rebuilt)
+            return response_from_data(
+                replay, request, raise_for_status=self._tape.raise_for_status
+            )
 
         live = self._downstream.handle_request(rebuilt)
         raw_body = live.read()
@@ -150,7 +163,9 @@ class AsyncTapeTransport(httpx.AsyncBaseTransport):
 
         replay = self._tape.prepare_next(req_data)
         if replay is not None:
-            return response_from_data(replay, rebuilt)
+            return response_from_data(
+                replay, request, raise_for_status=self._tape.raise_for_status
+            )
 
         live = await self._downstream.handle_async_request(rebuilt)
         raw_body = await live.aread()
@@ -185,7 +200,9 @@ if _httpx2 is not None:
 
             replay = self._tape.prepare_next(req_data)
             if replay is not None:
-                return response_from_data(replay, rebuilt)
+                return response_from_data(
+                    replay, request, raise_for_status=self._tape.raise_for_status
+                )
 
             live = self._downstream.handle_request(rebuilt)
             raw_body = live.read()
@@ -217,7 +234,9 @@ if _httpx2 is not None:
 
             replay = self._tape.prepare_next(req_data)
             if replay is not None:
-                return response_from_data(replay, rebuilt)
+                return response_from_data(
+                    replay, request, raise_for_status=self._tape.raise_for_status
+                )
 
             live = await self._downstream.handle_async_request(rebuilt)
             raw_body = await live.aread()

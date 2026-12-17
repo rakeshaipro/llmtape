@@ -18,6 +18,7 @@ from llmtape.cassette import (
     Interaction,
     RequestData,
     ResponseData,
+    TimeoutData,
     decode_body,
     should_keep_response_header,
 )
@@ -52,6 +53,7 @@ class Tape:
         existed_before: bool,
         scrubber: Scrubber,
         matcher: Matcher,
+        raise_for_status: bool = False,
     ) -> None:
         self.path = path
         self.mode = mode
@@ -59,6 +61,7 @@ class Tape:
         self.existed_before = existed_before
         self.scrubber = scrubber
         self.matcher = matcher
+        self.raise_for_status = raise_for_status
         self.cursor = 0
         self.calls_made = 0
         self.dirty = False
@@ -86,8 +89,8 @@ class Tape:
             body=self.scrubber.scrub_value(body),
         )
 
-    def prepare_next(self, request: RequestData) -> ResponseData | None:
-        """Return a recorded response to replay, or ``None`` if a live call is needed."""
+    def prepare_next(self, request: RequestData) -> ResponseData | TimeoutData | None:
+        """Return a recorded response or fault, or ``None`` if a live call is needed."""
         self.calls_made += 1
 
         if self.mode in ("once", "replay", "new_episodes") and (
@@ -113,7 +116,7 @@ class Tape:
 
         return None
 
-    def _next_match(self, request: RequestData) -> ResponseData | None:
+    def _next_match(self, request: RequestData) -> ResponseData | TimeoutData | None:
         if self.cursor < len(self.cassette.interactions):
             expected = self.cassette.interactions[self.cursor].request
             if self.matcher.compare(expected, request) is None:
@@ -285,10 +288,13 @@ def use(
     expiry_warning: type[Warning] = UserWarning,
     scrubber: Scrubber | None = None,
     matcher: Matcher | None = None,
+    raise_for_status: bool = False,
     transport: httpx.BaseTransport | None = None,
     async_transport: httpx.AsyncBaseTransport | None = None,
 ) -> Iterator[Tape]:
     """Record or replay ``httpx`` / ``httpx2`` traffic within the context.
+
+    Set ``raise_for_status=True`` to check replayed HTTP responses only.
 
     Every ``httpx.Client`` / ``AsyncClient`` and ``httpx2.Client`` / ``AsyncClient``
     (including the clients built by ``openai`` and ``anthropic`` SDKs) constructed
@@ -324,6 +330,7 @@ def use(
         existed_before=existed,
         scrubber=scrubber or Scrubber(),
         matcher=matcher or Matcher(),
+        raise_for_status=raise_for_status,
     )
 
     if _active_sessions:
